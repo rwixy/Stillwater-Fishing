@@ -13,6 +13,14 @@
   const unit = v => scale(v, 1 / (Math.hypot(...v) || 1));
   const color = hex => [16, 8, 0].map(bit => ((hex >> bit) & 255) / 255);
   const light = unit([0.69, 0.86, -0.45]);
+  const baitBucket = { position: [-.55, .235, -.66], radius: .4, height: .55, paint: 0xae985b, trim: 0xd2b975, label: 0x625332, name: "BAIT" };
+  const fishBucket = { position: [.53, .235, -.45], radius: .46, height: .6, paint: 0x588b87, trim: 0x92b7aa, label: 0x315752, name: "FISH" };
+  const hookPosition = [.28, 1.37, -1.45];
+
+  function ease(from, to, value) {
+    const t = clamp((value - from) / (to - from), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
 
   function random(seed) {
     return () => {
@@ -151,7 +159,7 @@
         break;
       }
     }
-    return { position: at(distance), angle, distance };
+    return { position: at(distance), origin: [...hookPosition], angle, distance };
   }
 
   function bankHeight(distance, z) {
@@ -251,7 +259,7 @@
       }
     }
     const seat = (x, z, height) => [x, height, z];
-    for (const [z, width] of [[-.41, 1.08], [2.15, 1.48]]) {
+    for (const [z, width] of [[1.16, 1.37], [4.55, 1.43]]) {
       const bottom = .49, top = .59, back = z + .29, front = z - .29;
       const a = seat(-width, back, top), b = seat(-width, front, top);
       const c = seat(width, front, top), d = seat(width, back, top);
@@ -262,10 +270,82 @@
     return out;
   }
 
-  function ellipsoid(out, center, radii, tintAt, segments = 9, rows = 7) {
+  function bucket(out, model) {
+    const { position, radius, height, paint, trim, label, name } = model;
+    const metal = color(0x828d80);
+    const shell = color(paint);
+    const rim = color(trim);
+    const point = (r, y, angle) => add(position, [r * Math.cos(angle), y, r * Math.sin(angle)]);
+    const wallRadius = y => radius * (.78 + .22 * y / height);
+    const segments = 28;
+    const band = (y1, r1, y2, r2, tint, inside = false) => {
+      for (let i = 0; i < segments; i++) {
+        const a = i * TAU / segments;
+        const b = (i + 1) * TAU / segments;
+        const points = [point(r1, y1, a), point(r2, y2, a), point(r2, y2, b), point(r1, y1, b)];
+        if (inside) points.reverse();
+        quad(out, ...points, tint, .96 + Math.cos(a * 3) * .04);
+      }
+    };
+    band(0, radius * .77, height, radius, shell);
+    band(.02, radius * .79, .055, wallRadius(.055) + .008, mix(shell, metal, .26));
+    band(height - .14, wallRadius(height - .14) + .006, height - .115, wallRadius(height - .115) + .01, mix(shell, rim, .39));
+    band(height - .037, wallRadius(height - .037), height, radius + .02, rim);
+    band(height, radius + .02, height + .013, radius - .02, rim);
+    band(.05, radius * .745, height + .013, radius - .02, mix(shell, color(0x202f27), .53), true);
+    for (let i = 0; i < segments; i++) {
+      triangle(out, add(position, [0, .0505, 0]), point(radius * .749, .0505, (i + 1) * TAU / segments),
+        point(radius * .749, .0505, i * TAU / segments), mix(shell, color(0x202f27), .61), 1, true);
+    }
+    const fill = name === "BAIT" ? height * .73 : height * .53;
+    const fillTint = color(name === "BAIT" ? 0x544437 : 0x4b6b61);
+    for (let i = 0; i < segments; i++) {
+      const angle = i * TAU / segments;
+      const r = wallRadius(fill) - .015;
+      triangle(out, add(position, [0, fill, 0]), point(r, fill, angle + TAU / segments), point(r, fill, angle),
+        fillTint, .92 + Math.sin(i * 7) * .09, true);
+    }
+
+    const platePoint = (x, y, inset) => {
+      const r = wallRadius(y) + inset;
+      return add(position, [x, y, Math.sqrt(r * r - x * x)]);
+    };
+    const plateY = height * .48;
+    for (let i = 0; i < 14; i++) {
+      const a = lerp(-.237, .237, i / 14), b = lerp(-.237, .237, (i + 1) / 14);
+      quad(out, platePoint(a, plateY - .084, .01), platePoint(b, plateY - .084, .01),
+        platePoint(b, plateY + .084, .01), platePoint(a, plateY + .084, .01), color(label));
+    }
+    const glyphs = {
+      A: [[[0, 0], [.5, 1], [1, 0]], [[.22, .42], [.78, .42]]],
+      B: [[[0, 0], [0, 1], [.66, 1], [1, .81], [.66, .53], [0, .53]], [[.66, .53], [1, .27], [.68, 0], [0, 0]]],
+      F: [[[0, 0], [0, 1], [1, 1]], [[0, .51], [.78, .51]]],
+      H: [[[0, 0], [0, 1]], [[1, 0], [1, 1]], [[0, .51], [1, .51]]],
+      I: [[[.5, 0], [.5, 1]], [[.12, 1], [.88, 1]], [[.12, 0], [.88, 0]]],
+      S: [[[1, .91], [.68, 1], [.19, .94], [0, .73], [.21, .54], [.78, .45], [1, .25], [.79, .05], [.35, 0], [0, .13]]],
+      T: [[[0, 1], [1, 1]], [[.5, 1], [.5, 0]]]
+    };
+    const ink = [color(0xf7eac4)];
+    [...name].forEach((letter, i) => {
+      const at = ([x, y]) => platePoint(-.192 + i * .102 + x * .077, plateY - .056 + y * .112, .016);
+      for (const stroke of glyphs[letter]) {
+        for (let j = 1; j < stroke.length; j++) tube(out, at(stroke[j - 1]), at(stroke[j]), .0066, .0066, ink, 4);
+      }
+    });
+
+    const handleAt = a => add(position, [Math.cos(a) * (radius + .042), height * .75 - Math.sin(a) * .15, -Math.sin(a) * (radius + .061)]);
+    for (let i = 0; i < 15; i++) tube(out, handleAt(Math.PI * i / 15), handleAt(Math.PI * (i + 1) / 15), .015, .015, [metal], 5);
+    for (const side of [-1, 1]) {
+      const hinge = add(position, [side * (radius - .01), height * .75, 0]);
+      tube(out, hinge, add(hinge, [side * .066, 0, 0]), .033, .029, [metal], 8);
+    }
+  }
+
+  function ellipsoid(out, center, radii, tintAt, segments = 9, rows = 7, basis = null) {
     const p = (row, col) => {
       const v = Math.PI * row / rows, a = TAU * col / segments;
-      return add(center, [Math.cos(a) * Math.sin(v) * radii[0], Math.cos(v) * radii[1], Math.sin(a) * Math.sin(v) * radii[2]]);
+      const offset = [Math.cos(a) * Math.sin(v) * radii[0], Math.cos(v) * radii[1], Math.sin(a) * Math.sin(v) * radii[2]];
+      return basis ? basis.reduce((point, axis, i) => add(point, scale(axis, offset[i])), center) : add(center, offset);
     };
     for (let j = 0; j < rows; j++) {
       const tint = tintAt(j / rows);
@@ -275,12 +355,12 @@
     }
   }
 
-  function fish(out, center, tint, length, time) {
+  function fish(out, center, tint, length, time, yaw = -.3, movement = 1) {
     const transform = ([x, y, z]) => {
-      const twist = -.3 + Math.sin(time * 5) * .6;
+      const twist = yaw + Math.sin(time * 5) * .6 * movement;
       return add(center, scale([
         x * Math.cos(twist) + z * Math.sin(twist),
-        y + x * Math.sin(time * 4) * .48,
+        y + x * Math.sin(time * 4) * .48 * movement,
         z * Math.cos(twist) - x * Math.sin(twist)
       ], length));
     };
@@ -309,6 +389,91 @@
     }
   }
 
+  function baitPose(progress, bob) {
+    const home = [-1.87, .47, 4.47];
+    const wormBed = add(baitBucket.position, [0, baitBucket.height * .73 + .045 + bob, -.09]);
+    const hovering = add(wormBed, [0, .31, 0]);
+    const lifted = [-.26, 1.44 + bob, -.98];
+    const hook = add(hookPosition, [0, bob, 0]);
+    let grip;
+    if (progress < .30) grip = mix(home, hovering, ease(0, .30, progress));
+    else if (progress < .42) grip = mix(hovering, wormBed, ease(.30, .42, progress));
+    else if (progress < .57) grip = mix(wormBed, lifted, ease(.42, .57, progress));
+    else if (progress < .72) grip = mix(lifted, hook, ease(.57, .72, progress));
+    else grip = mix(hook, home, ease(.82, 1, progress));
+    return { grip, wormBed, carrying: progress >= .42 && progress < .74, attached: progress >= .74 };
+  }
+
+  function stowPose(start, progress, size, bob) {
+    const origin = add(start, [.28, -.06, .06]);
+    const lifted = [origin[0] * .68 + .10, 1.35 + bob, origin[2] - .7];
+    const above = add(fishBucket.position, [0, 1.05 + bob, -.11]);
+    const bottom = add(fishBucket.position, [0, .412 + bob, -.11]);
+    let position;
+    if (progress < .36) position = mix(origin, lifted, ease(0, .36, progress));
+    else if (progress < .65) position = mix(lifted, above, ease(.36, .65, progress));
+    else position = mix(above, bottom, ease(.65, .88, progress));
+    const guide = add(position, [.22, .12, .026]);
+    const hand = mix(guide, [1.90, .44, 4.48], ease(.88, 1, progress));
+    return { position, hand, size: lerp(size, Math.min(.57, size * .59), ease(.46, .88, progress)) };
+  }
+
+  function focusOnBoat(state) {
+    return state.phase === "baiting" || state.phase === "stowing" || (state.phase === "caught" && state.elapsed < .65);
+  }
+
+  function worm(out, center, size, time, hanging = false) {
+    const shades = [color(0xb74b30), color(0xe77955), color(0xcc654e)];
+    const at = t => {
+      const bend = t * TAU * .72 + time;
+      const x = size * (.51 * t - .25 + Math.sin(bend) * .21);
+      const y = size * Math.cos(bend) * .23;
+      return add(center, hanging ? [y, -size * t, x * .39] : [x, y * .23, y]);
+    };
+    for (let i = 0; i < 10; i++) {
+      const a = i / 10, b = (i + 1) / 10;
+      const thickness = t => size * (.033 + Math.sin(t * Math.PI) * .053);
+      tube(out, at(a), at(b), thickness(a), thickness(b), shades, 6);
+    }
+  }
+
+  function reachingHand(out, grip, side, pinch) {
+    const forward = unit([-side * .28, -.30 - pinch * .17, -.92]);
+    const right = unit(cross(forward, [0, 1, 0]));
+    const up = cross(right, forward);
+    const at = (x, y, z) => add(grip, add(add(scale(right, x), scale(up, y)), scale(forward, z)));
+    const skin = [color(0xc5926a), color(0xd9a077), color(0xe2b28a), color(0xb47b5f)];
+    const sleeve = [color(0x546248), color(0x42533d), color(0x596951), color(0x68765a)];
+    const wrist = at(0, .02, -.27);
+    const shoulder = [side * 1.72, .18, 4.68];
+    const elbow = add(mix(shoulder, wrist, .55), [side * .29, -.12, 0]);
+    const cuff = at(0, .012, -.36);
+    tube(out, shoulder, elbow, .215, .147, sleeve, 9);
+    tube(out, elbow, cuff, .147, .096, sleeve, 9);
+    tube(out, cuff, at(0, .02, -.306), .103, .095, [color(0x788267), sleeve[1]], 9);
+    tube(out, at(0, .02, -.311), wrist, .063, .058, skin, 8);
+    ellipsoid(out, at(0, .02, -.17), [.099, .048, .121], () => skin[1], 10, 6, [right, up, forward]);
+    for (let i = 0; i < 4; i++) {
+      const x = (i - 1.5) * .047;
+      const curl = pinch * (i === 0 ? .017 : .084);
+      const root = at(x, .018, -.103);
+      const knuckle = at(x * .92, .002 - curl * .32, -.035 - i * .008);
+      const end = at(x * .79, -.022 - curl, .029 - i * .016 - curl * .47);
+      tube(out, root, knuckle, .027 - i * .002, .022 - i * .0018, skin, 6);
+      tube(out, knuckle, end, .022 - i * .0018, .012, skin, 6);
+    }
+    const thumb = at(-.118, -.023, -.10);
+    tube(out, at(-.06, .005, -.202), thumb, .034, .028, skin, 7);
+    tube(out, thumb, at(lerp(-.112, -.035, pinch), -.042, lerp(-.055, .013, pinch)), .028, .016, skin, 7);
+  }
+
+  function drawHook(out, center) {
+    const wire = [color(0xd9d7b2), color(0x6c7060)];
+    const segments = [[-.077, .115], [-.077, -.045], [-.047, -.101], [.016, -.108], [.066, -.061], [.067, .018], [.044, -.012]];
+    const at = ([x, y]) => add(center, [x, y, 0]);
+    for (let i = 1; i < segments.length; i++) tube(out, at(segments[i - 1]), at(segments[i]), .010, .009, wire, 6);
+  }
+
   function foreground(time, state) {
     const out = [];
     const phase = state.phase;
@@ -318,12 +483,22 @@
     const cast = phase === "casting" ? Math.sin(Math.PI * state.flight) : 0;
     const lean = phase === "charging" ? power : 0;
     const pull = phase === "reeling" ? tension : 0;
-    const base = [1.67, -.01, 4.72];
-    const rodAt = n => [
-      base[0] + (-1.11 + sway) * n - cast * .77 * n,
-      base[1] + n * (5.4 + lean * 1.28 - cast * 1.5) - n * n * (1.68 + pull * 1.65),
-      base[2] + n * (-10.7 + lean * 4.7 - cast * 1.8)
-    ];
+    const p = state.animation || 0;
+    const lowering = phase === "baiting" ? ease(0, .33, p) : phase === "casting" ? 1 - ease(0, .38, state.flight) : 0;
+    const base = [1.67, -.01 + sway, 4.72];
+    const rodAt = n => {
+      const raised = [
+        base[0] + (-1.11 + sway) * n - cast * .77 * n,
+        base[1] + n * (5.4 + lean * 1.28 - cast * 1.5) - n * n * (1.68 + pull * 1.65),
+        base[2] + n * (-10.7 + lean * 4.7 - cast * 1.8)
+      ];
+      const dipped = [
+        lerp(base[0], .30, n),
+        base[1] + n * 2.87 - n * n * 1.06,
+        lerp(base[2], -1.67, n)
+      ];
+      return mix(raised, dipped, lowering);
+    };
     const wood = [color(0xbd9d70), color(0x8c6a44), color(0xcfaa76)];
     const graphite = [color(0x34372e), color(0x484735), color(0x71624a), color(0x242924)];
     const brass = [color(0xb59262), color(0xddbb7c)];
@@ -345,20 +520,57 @@
     const tip = rodAt(1);
     const position = state.float;
     const points = [];
-    if (position) {
+    const addLine = (end, slack) => {
+      for (let i = 0; i <= 28; i++) {
+        const fraction = i / 28;
+        const point = mix(tip, end, fraction);
+        point[1] -= Math.sin(fraction * Math.PI) * slack;
+        points.push(...point, .76, .79, .67);
+      }
+    };
+
+    const baiting = phase === "baiting";
+    const bait = baitPose(baiting ? p : 0, sway);
+    for (let i = 0; i < 4; i++) {
+      const angle = i * 1.67;
+      worm(out, add(bait.wormBed, [.15 * Math.cos(angle), -.02, .11 * Math.sin(angle) + .04]), .22, time * .72 + i);
+    }
+    if (!bait.carrying && !bait.attached) worm(out, bait.wormBed, .30, time * .94);
+    for (const [i, catchItem] of (state.bucketFish || []).entries()) {
+      const x = i % 2 ? -.105 : .05;
+      const z = -.116 + Math.floor(i / 2) * .17 + i % 2 * .093;
+      const resting = add(fishBucket.position, [x, .409 + sway - i * .013, z]);
+      fish(out, resting, color(catchItem.color), Math.min(.57, catchItem.size * .59), 0, .22 + i * .79, 0);
+    }
+
+    if (baiting) {
+      const hook = mix(add(tip, [0, -.35, 0]), add(hookPosition, [0, sway, 0]), lowering);
+      addLine(add(hook, [-.077, .112, 0]), .034);
+      drawHook(out, hook);
+      if (p < .999) reachingHand(out, bait.grip, -1, ease(.34, .42, p) * (1 - ease(.78, .86, p)));
+      if (bait.carrying) worm(out, add(bait.grip, [-.035, -.038, 0]), .23, time * 4, true);
+      if (bait.attached) worm(out, add(hook, [.024, -.06, .013]), .23, time * 4, true);
+    } else if (phase === "stowing" && position) {
+      const stow = stowPose(position, p, state.fishSize, sway);
+      fish(out, stow.position, color(state.fishColor), stow.size, time, -.18, 1 - ease(.64, .93, p));
+      if (p < .61) addLine(add(stow.position, [-stow.size * .46, .034, .012]), .12);
+      if (p > .37 && p < .999) {
+        const start = [1.90, .44, 4.48];
+        reachingHand(out, mix(start, stow.hand, ease(.37, .60, p)), 1, .61);
+      }
+    } else if (position) {
       const bob = add(position, [0, .043 + Math.sin(time * 5.2) * .054 - (phase === "bite" ? Math.pow(Math.sin(time * 8), 2) * .2 : 0), 0]);
       const radius = state.flight < 1 ? .12 : .15;
       ellipsoid(out, bob, [radius, radius * 1.35, radius], t => color(t < .45 ? 0xf56f3f : 0xf0edce));
       tube(out, add(bob, [0, .11, 0]), add(bob, [0, .27, 0]), .028, .022, [color(0xff7043)], 6);
-      for (let i = 0; i < 28; i++) {
-        const u = i / 28;
-        const point = mix(tip, bob, u);
-        point[1] -= Math.sin(u * Math.PI) * (.18 + .64 * (1 - tension));
-        points.push(...point, .69, .76, .6);
+      addLine(bob, .18 + .64 * (1 - tension));
+      if (phase === "casting" && state.flight < .48) {
+        const hook = add(bob, [0, -.21, 0]);
+        drawHook(out, hook);
+        worm(out, add(hook, [.024, -.07, .013]), .23, time * 4, true);
       }
-      points.push(...bob, .69, .76, .6);
-      if (phase === "reeling" || phase === "caught") {
-        const jump = phase === "caught" ? .89 : Math.max(0, Math.sin(time * 3.7)) ** 8 * 1.16;
+      if (phase === "reeling") {
+        const jump = Math.max(0, Math.sin(time * 3.7)) ** 8 * 1.16;
         const fishColor = color(state.fishColor || 0xb6a56a);
         fish(out, add(position, [.28, jump - .36, .06]), fishColor, state.fishSize || .98, time);
       }
@@ -551,7 +763,11 @@
     const surface = program(waterVS, waterFS, ["Projection", "MirrorProjection", "Mirror", "Time", "Eye", "Ripple", "Strength"], ["Position"]);
     const solids = program(sceneryVS, sceneryFS, ["Projection", "Offset", "Eye", "Clip", "Wood"], ["Position", "Color"]);
     const worldData = landscape(), boatData = boat();
+    const gearData = [];
+    bucket(gearData, baitBucket);
+    bucket(gearData, fishBucket);
     const landscapeBuffer = buffer(worldData), boatBuffer = buffer(boatData), dynamicBuffer = buffer();
+    const gearBuffer = buffer(gearData);
     const skyBuffer = buffer([-1, -1, 1, -1, -1, 1, 1, 1]);
     const waterBuffer = buffer([-445, 0, 144, 445, 0, 144, -445, 0, -445, 445, 0, -445]);
     const texture = gl.createTexture(), target = gl.createFramebuffer(), depth = gl.createRenderbuffer();
@@ -628,8 +844,9 @@
       if (gl.isContextLost()) return;
       if (reduceMotion) time *= .45;
       resize();
-      yaw = lerp(yaw, targetYaw, .23);
-      pitch = lerp(pitch, targetPitch, .23);
+      const boatInView = focusOnBoat(state);
+      yaw = lerp(yaw, boatInView ? 0 : targetYaw, .23);
+      pitch = lerp(pitch, boatInView ? -.19 : targetPitch, .23);
       const boatMotion = Math.sin(time * 1.5) * .043;
       const origin = [0, 2.62 + boatMotion, 5.82];
       const forward = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
@@ -663,6 +880,7 @@
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
       drawSolids(cam, boatBuffer, boatData.length / 6, { wood: 1, offset: [0, boatMotion, 0] });
+      drawSolids(cam, gearBuffer, gearData.length / 6, { offset: [0, boatMotion, 0] });
       const { out, points } = foreground(time, state);
       const movement = Math.sin(time * .44) * 19;
       for (let i = 0; i < 4; i++) {
@@ -693,7 +911,7 @@
 
   function fallback(canvas) {
     const ctx = canvas.getContext("2d");
-    let yaw = 0, tilt = 0;
+    let yaw = 0, tilt = 0, viewYaw = 0, viewTilt = 0;
     const rng = random(57);
     const trees = Array.from({ length: 94 }, () => [rng(), rng(), rng()]);
     const ridges = Array.from({ length: 38 }, () => rng());
@@ -705,6 +923,86 @@
       ctx.fillStyle = fill;
       ctx.fill();
     }
+    const cssColor = value => "#" + value.toString(16).padStart(6, "0");
+    function oval(x, y, rx, ry, tint, angle = 0) {
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, angle, 0, TAU);
+      ctx.fillStyle = tint;
+      ctx.fill();
+    }
+    function curvedWorm(x, y, size, hanging) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      if (hanging) ctx.bezierCurveTo(x - size * .65, y + size * .3, x + size * .59, y + size * .7, x + size * .08, y + size);
+      else ctx.bezierCurveTo(x + size * .28, y - size * .85, x + size * .62, y + size * .65, x + size, y);
+      ctx.strokeStyle = "#d87455";
+      ctx.lineWidth = Math.max(1.4, size * .19);
+      ctx.stroke();
+    }
+    function smallFish(x, y, size, tint, slant = 0) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(slant);
+      oval(0, 0, size * .57, size * .22, tint);
+      polygon([[size * .49, 0], [size * .82, -size * .26], [size * .74, 0], [size * .82, size * .26]], tint);
+      oval(-size * .37, -size * .049, size * .04, size * .045, "#253122");
+      ctx.restore();
+    }
+    function paintBucket(project, model, state) {
+      const [x, bottom] = project(model.position);
+      const top = project(add(model.position, [0, model.height, 0]))[1];
+      const r = project(add(model.position, [model.radius, 0, 0]))[0] - x;
+      const lip = r * .30;
+      const base = r * .78;
+      ctx.beginPath();
+      ctx.moveTo(x - r, top);
+      ctx.lineTo(x - base, bottom);
+      ctx.quadraticCurveTo(x, bottom + lip * 1.51, x + base, bottom);
+      ctx.lineTo(x + r, top);
+      ctx.closePath();
+      const curtain = ctx.createLinearGradient(x - r, top, x + r, bottom);
+      curtain.addColorStop(0, cssColor(model.label));
+      curtain.addColorStop(1, cssColor(model.paint));
+      ctx.fillStyle = curtain;
+      ctx.fill();
+      const nameY = top + (bottom - top) * .56;
+      ctx.fillStyle = cssColor(model.label);
+      ctx.fillRect(x - r * .61, nameY - r * .19, r * 1.22, r * .38);
+      ctx.fillStyle = "#f7eac4";
+      ctx.font = "bold " + Math.max(7, r * .29) + "px system-ui";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(model.name, x, nameY, r * 1.1);
+      oval(x, top, r + 1, lip + 1, cssColor(model.trim));
+      oval(x, top, r - 2, lip - 1.3, model === baitBucket ? "#514536" : "#39584e");
+      ctx.save();
+      ctx.clip();
+      if (model === baitBucket) {
+        const pickup = state.phase === "baiting" && state.animation >= .42;
+        for (let i = pickup ? 1 : 0; i < 5; i++) curvedWorm(x + (i - 2.6) * r * .24, top + Math.sin(i * 2) * lip * .48, r * .34, false);
+      } else {
+        for (const [i, item] of (state.bucketFish || []).entries()) {
+          smallFish(x + (i % 2 ? -1 : 1) * r * .18, top + (i - 1.2) * lip * .30, r * .70, cssColor(item.color), -.13 + i * .16);
+        }
+      }
+      ctx.restore();
+    }
+    function paintHand(project, current, side) {
+      const [hx, hy] = project(current);
+      const [ax, ay] = project([side * 1.72, .18, 4.68]);
+      const size = Math.max(5, (project(add(current, [.17, 0, 0]))[0] - hx) * 1.32);
+      const elbow = [lerp(ax, hx, .56) + side * size * .6, lerp(ay, hy, .56) + size * .72];
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(...elbow);
+      ctx.lineTo(hx + size * side * .63, hy + size * .42);
+      ctx.strokeStyle = "#566449";
+      ctx.lineWidth = size * 1.54;
+      ctx.lineJoin = "round";
+      ctx.stroke();
+      oval(hx + side * size * .36, hy + size * .15, size * .74, size * .37, "#d7a17a", side * .32);
+      oval(hx, hy, size * .43, size * .22, "#e2b28a", side * .25);
+    }
     return {
       is3D: false,
       cast: distance => castPath(yaw, distance),
@@ -713,7 +1011,10 @@
       draw(time, state) {
         const w = canvas.clientWidth, h = canvas.clientHeight;
         if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-        const horizon = h * (.43 + tilt), offset = yaw * w * .32;
+        const boatInView = focusOnBoat(state);
+        viewYaw = lerp(viewYaw, boatInView ? 0 : yaw, .23);
+        viewTilt = lerp(viewTilt, boatInView ? -.083 : tilt, .23);
+        const horizon = h * (.43 + viewTilt), offset = viewYaw * w * .32;
         const sky = ctx.createLinearGradient(0, 0, 0, horizon);
         sky.addColorStop(0, "#669ea9");
         sky.addColorStop(1, "#d5dbba");
@@ -753,16 +1054,57 @@
           ctx.strokeStyle = j % 3 ? "#d7e5b740" : "#223e3582";
           ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 5 + fraction * 48, y); ctx.stroke();
         }
-        polygon([[w * .34 - offset, h], [w * .53 - offset, h * .73], [w * .72 - offset, h]], "#945f3d");
-        polygon([[w * .38 - offset, h], [w * .53 - offset, h * .755], [w * .68 - offset, h]], "#b17b50");
-        const tip = [w * .56 - offset, h * (.34 + state.tension * .18 - state.power * .05)];
+        const project = ([x, y, z]) => {
+          const focal = h * 1.13 / Math.max(.7, 5.82 - z);
+          return [w * .53 + focal * x - offset, horizon + focal * (2.62 - y)];
+        };
+        const port = [[-1.53, .72, 2.8], [-1.22, .74, -.15], [-.78, .82, -1.6], [-.03, .98, -3.3]];
+        const starboard = [...port].reverse().map(([x, y, z]) => [-x, y, z]);
+        const outline = port.concat(starboard);
+        polygon(outline.map(project), "#85583b");
+        polygon(outline.map(([x, y, z]) => project([x * .89, y - .105, z])), "#af794d");
+        ctx.strokeStyle = "#79503280";
+        ctx.lineWidth = 1.3;
+        for (const side of [-1, 1]) {
+          for (const fraction of [.27, .61]) {
+            const [x, y] = project([.037 * side, .815, -3.13]);
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(...project([fraction * side, .45, -.58]));
+            ctx.lineTo(...project([fraction * side * 1.28, .45, 2.8]));
+            ctx.stroke();
+          }
+        }
+        paintBucket(project, baitBucket, state);
+        paintBucket(project, fishBucket, state);
+        const p = state.animation || 0;
+        const baiting = state.phase === "baiting";
+        const lowering = baiting ? ease(0, .33, p) : state.phase === "casting" ? 1 - ease(0, .38, state.flight) : 0;
+        const tip = mix([w * .56 - offset, h * (.34 + state.tension * .18 - state.power * .05)], project([.30, 1.80, -1.67]), lowering);
         ctx.beginPath();
         ctx.moveTo(w * .94 - offset, h * 1.08);
         ctx.quadraticCurveTo(w * .72 - offset, h * .46, ...tip);
         ctx.strokeStyle = "#3b372b";
         ctx.lineWidth = 4;
         ctx.stroke();
-        if (state.float) {
+        if (baiting) {
+          const hook = mix(add(tip, [0, h * .028]), project(hookPosition), lowering);
+          const bait = baitPose(p, 0);
+          ctx.strokeStyle = "#e7e3ca";
+          ctx.lineWidth = 1.1;
+          ctx.beginPath(); ctx.moveTo(...tip); ctx.lineTo(hook[0] - 3, hook[1]);
+          ctx.quadraticCurveTo(hook[0] - 3, hook[1] + 10, hook[0] + 3, hook[1] + 6); ctx.stroke();
+          if (p < .999) paintHand(project, bait.grip, -1);
+          if (bait.carrying || bait.attached) {
+            const [x, y] = bait.attached ? hook : project(bait.grip);
+            curvedWorm(x, y + 2, Math.max(9, h * .027), true);
+          }
+        } else if (state.phase === "stowing" && state.float) {
+          const stow = stowPose(state.float, p, state.fishSize, 0);
+          const [x, y] = project(stow.position);
+          if (p < .84) smallFish(x, y, stow.size * h * .099, cssColor(state.fishColor), Math.sin(time * 5) * .26);
+          if (p > .37 && p < .999) paintHand(project, mix([1.90, .44, 4.48], stow.hand, ease(.37, .60, p)), 1);
+        } else if (state.float) {
           const near = clamp((state.float[2] + 50) / 48, 0, 1);
           const x = w / 2 + (state.float[0] / Math.max(10, Math.abs(state.float[2]))) * w * .67 - offset * 2;
           const y = horizon + h * (.037 + near * .22) - state.float[1] * 14 + Math.sin(time * 6) * 2;

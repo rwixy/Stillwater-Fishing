@@ -60,7 +60,7 @@
     <div class="layout">
       <section class="game" id="game" aria-label="Fishing game">
         <div class="stage" id="stage">
-          <canvas id="view" tabindex="0" aria-label="View of Pinewood Lake. Drag or use the arrow keys to aim."></canvas>
+          <canvas id="view" tabindex="0" aria-label="View from the boat with a bait bucket and fish bucket. Drag or use the arrow keys to aim."></canvas>
           <div class="stage-shade" aria-hidden="true"></div>
           <div class="scene-badge"><svg class="icon"><use href="#icon-target"/></svg><span id="view-label">3D LAKE VIEW</span></div>
           <div class="bite-alert" id="bite-alert" hidden><svg class="icon"><use href="#icon-hook"/></svg> Fish on the line!</div>
@@ -72,7 +72,7 @@
             <svg class="icon"><use href="#icon-hook"/></svg><span id="action-label">Cast Line</span><kbd>Space</kbd>
           </button>
           <div class="action-info">
-            <div class="action-help" id="action-help"><strong id="action-title">Make your first cast</strong><span id="action-detail">Hold to build power, then release to cast.</span></div>
+            <div class="action-help" id="action-help"><strong id="action-title">Make your first cast</strong><span id="action-detail">Hold to build power, then release to bait and cast.</span></div>
             <div class="meters" id="meters" hidden>
               <div class="meter" id="power-meter"><div><span id="power-label">Cast power</span><strong id="power-value">0%</strong></div><div class="track"><span id="power-fill"></span></div></div>
               <div class="meter" id="tension-meter" hidden><div><span>Line tension</span><strong id="tension-value">0%</strong></div><div class="track"><span id="tension-fill"></span></div></div>
@@ -102,9 +102,9 @@
     <div class="dialog-head"><span class="dialog-icon"><svg class="icon"><use href="#icon-help"/></svg></span><button class="icon-button close" type="button" aria-label="Close help"><svg class="icon"><use href="#icon-close"/></svg></button></div>
     <h2 id="help-heading">How to play</h2>
     <ol class="instructions">
-      <li><strong>Cast your line</strong><p>Drag the lake to aim, or focus it and use the arrow keys. Hold Space or the cast button to build power. Release to cast.</p></li>
+      <li><strong>Cast your line</strong><p>Drag the lake to aim, or focus it and use the arrow keys. Hold Space or the cast button to build power. Release to bait the hook and cast.</p></li>
       <li><strong>Set the hook</strong><p>Watch your float. When a fish bites, press Space or tap Hook Fish before it swims away.</p></li>
-      <li><strong>Reel it in</strong><p>Hold Space or Reel In. Release when line tension climbs, then resume once it drops.</p></li>
+      <li><strong>Reel it in</strong><p>Hold Space or Reel In. Release when line tension climbs, then resume once it drops. Landed fish go into the fish bucket.</p></li>
     </ol>
     <button class="dialog-action close" type="button">Back to the lake</button>
   </dialog>

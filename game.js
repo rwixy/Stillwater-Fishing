@@ -175,7 +175,7 @@
   const action = byId("action");
   let input = null;
   let openSpeciesFrom = null;
-  const state = { phase: "ready", elapsed: 0, power: 0, tension: 0, flight: 0, float: null, fishColor: 0 };
+  const state = { phase: "ready", elapsed: 0, animation: 0, power: 0, tension: 0, flight: 0, float: null, bucketFish: [] };
   let castTarget = null;
   let biteTime = 0;
   let fishChosen = null;
@@ -333,19 +333,22 @@
   }
 
   const screens = {
-    ready: ["Ready to cast", "Cast Line", "Make your first cast", "Hold to build power, then release to cast.", ""],
+    ready: ["Ready to cast", "Cast Line", "Make your first cast", "Hold to build power, then release to bait and cast.", ""],
     charging: ["Building cast power", "Release to Cast", "", "", ""],
+    baiting: ["Baiting the hook", "Baiting…", "Preparing your line", "Taking a worm from the bait bucket.", "neutral"],
     casting: ["Cast in flight", "Casting…", "Watch your float", "Your line is settling on the water.", "neutral"],
     waiting: ["Waiting for a bite", "Waiting…", "Watch your float", "Press Space or tap the button as soon as a fish bites.", "neutral"],
     bite: ["A fish is biting!", "Hook Fish", "Set the hook", "Press now before the fish swims away.", "warning"],
     reeling: ["Reeling in", "Reel In", "", "", ""],
-    caught: ["Fish landed", "Cast Again", "Ready for another catch?", "Hold to build power, then release to cast.", ""],
+    stowing: ["Stowing catch", "Landing…", "Catch secured", "Putting your fish in the bucket.", ""],
+    caught: ["Fish landed", "Cast Again", "Ready for another catch?", "Hold to build power, then release to bait and cast.", ""],
     lost: ["Fish got away", "Cast Again", "Cast another line", "", "warning"]
   };
 
   function setPhase(phase) {
     state.phase = phase;
     state.elapsed = 0;
+    state.animation = 0;
     const [status, buttonText, title, detail, tone] = screens[phase];
     byId("state-label").textContent = status;
     byId("stage-state").dataset.tone = tone;
@@ -353,7 +356,7 @@
     byId("action-title").textContent = title;
     byId("action-detail").textContent = phase === "lost" ? outcome : detail;
     byId("bite-alert").hidden = phase !== "bite";
-    action.disabled = phase === "casting" || phase === "waiting";
+    action.disabled = ["baiting", "casting", "waiting", "stowing"].includes(phase);
 
     const showMeter = phase === "charging" || phase === "reeling";
     byId("meters").hidden = !showMeter;
@@ -384,10 +387,14 @@
     byId("stage-state").dataset.tone = warning ? "warning" : "";
   }
 
-  function startCast() {
+  function startBaiting() {
     castTarget = scene.cast(13 + state.power * 40);
+    setPhase("baiting");
+  }
+
+  function startCast() {
     state.flight = 0;
-    state.float = [.64, 3.4, -5.5];
+    state.float = castTarget.origin;
     sound.play("cast");
     setPhase("casting");
   }
@@ -429,6 +436,9 @@
     }
     session.count++;
     session.best = Math.max(session.best, weight);
+    state.bucketFish.unshift({ color: state.fishColor, size: state.fishSize });
+    if (state.bucketFish.length > 4) state.bucketFish.pop();
+    state.float = null;
     state.tension = 0;
     updateJournal();
     sound.play("caught");
@@ -443,11 +453,21 @@
         state.power = Math.min(1, .16 + state.elapsed * .65);
         updateMeters();
         break;
+      case "baiting": {
+        const previous = state.animation;
+        state.animation = Math.min(1, state.elapsed / 1.72);
+        if (previous < .74 && state.animation >= .74) {
+          byId("action-detail").textContent = "The worm is on the hook.";
+        }
+        if (state.animation === 1) startCast();
+        break;
+      }
       case "casting": {
         state.flight = clamp(state.elapsed / .78, 0, 1);
         const [x, , z] = castTarget.position;
+        const [fromX, fromY, fromZ] = castTarget.origin;
         const p = state.flight;
-        state.float = [.64 * (1 - p) + x * p, 3.4 * (1 - p) + Math.sin(p * Math.PI) * 5, -5.5 * (1 - p) + z * p];
+        state.float = [fromX * (1 - p) + x * p, fromY * (1 - p) + Math.sin(p * Math.PI) * 5, fromZ * (1 - p) + z * p];
         if (p === 1) {
           biteTime = 2.5 + Math.random() * 3.4;
           sound.play("splash");
@@ -487,9 +507,16 @@
         const angle = depthAngle + Math.sin(state.elapsed * 2.6) * .075;
         state.float = [Math.sin(angle) * retrieveDistance, 0, 4.6 - Math.cos(angle) * retrieveDistance];
         updateMeters();
-        if (retrieveDistance <= 5) landFish();
+        if (retrieveDistance <= 5) {
+          cancelPress();
+          setPhase("stowing");
+        }
         break;
       }
+      case "stowing":
+        state.animation = Math.min(1, state.elapsed / 1.12);
+        if (state.animation === 1) landFish();
+        break;
       default:
         break;
     }
@@ -522,7 +549,7 @@
     if (input !== source) return;
     input = null;
     action.classList.remove("is-held");
-    if (state.phase === "charging") startCast();
+    if (state.phase === "charging") startBaiting();
   }
 
   function cancelPress() {
