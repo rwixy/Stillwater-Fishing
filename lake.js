@@ -1,5 +1,4 @@
-(() => {
-  "use strict";
+export const createLakeScene = (() => {
 
   const TAU = Math.PI * 2;
   const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
@@ -900,6 +899,13 @@
     return {
       is3D: true,
       draw,
+      dispose() {
+        for (const buffer of [landscapeBuffer, boatBuffer, gearBuffer, dynamicBuffer, skyBuffer, waterBuffer]) gl.deleteBuffer(buffer);
+        for (const program of [sky, surface, solids]) gl.deleteProgram(program.p);
+        gl.deleteTexture(texture);
+        gl.deleteFramebuffer(target);
+        gl.deleteRenderbuffer(depth);
+      },
       drag(dx, dy) {
         targetYaw = clamp(targetYaw - dx * .0034, -.68, .68);
         targetPitch = clamp(targetPitch + dy * .0030, -.32, .16);
@@ -1118,14 +1124,12 @@
     };
   }
 
-  window.StillwaterScene = canvas => {
+  return (canvas, fallbackCanvas) => {
     try {
       return createRenderer(canvas);
     } catch (error) {
       console.warn("Stillwater is using a simplified lake view.", error.message);
-      const replacement = canvas.cloneNode();
-      canvas.replaceWith(replacement);
-      return fallback(replacement);
+      return fallback(fallbackCanvas);
     }
   };
 })();
